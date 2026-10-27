@@ -54,7 +54,7 @@ fn permutations(it: Iterator<i64>) -> Vec<Vec<i64>> {
     let mut result = #[]
     for i in 0..vec.len() {
         let mut rest = vec
-        let Ok(_) = rest.remove(i)
+        let _ = rest.remove(i)
         for p in permutations(rest.iter()) {
             let mut perm = #[vec[i]]
             perm.extend(p)
