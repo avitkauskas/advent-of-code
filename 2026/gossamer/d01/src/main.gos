@@ -1,0 +1,33 @@
+use std::fs
+
+fn parse_input(path: String) -> Vec<i64> {
+    fs::read_to_string(path).expect("input")
+        .lines().map(|line| line.to_i64().expect("id"))
+}
+
+fn ranked_counts(ids: Vec<i64>) -> Vec<(i64, i64)> {
+    let mut counts: Map<i64, i64> = {}
+    for id in ids {
+        counts.inc(id)
+    }
+
+    let mut ranked: Vec<(i64, i64)> = counts.iter().collect()
+    ranked.sort_by(|a, b| b.1.cmp(a.1))
+    ranked
+}
+
+fn part1(ranked: Vec<(i64, i64)>) -> i64 {
+    ranked.iter().take(3).map(|(id, _)| id).product()
+}
+
+fn part2(ranked: Vec<(i64, i64)>) -> i64 {
+    ranked.iter().rev().take(3).map(|(id, _)| id).product()
+}
+
+fn main() {
+    let ids = parse_input("../input/d01.txt")
+    let ranked = ranked_counts(ids)
+
+    println("Part 1: {}", part1(ranked))
+    println("Part 2: {}", part2(ranked))
+}
