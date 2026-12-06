@@ -1,0 +1,67 @@
+use std::fs
+
+fn parse_input(path: String) -> String {
+    fs::read_to_string(path).expect("input").trim()
+}
+
+fn color_index(c: char) -> i64 {
+    match c {
+        'r' => 0
+        'o' => 1
+        'y' => 2
+        'g' => 3
+        'b' => 4
+        'v' => 5
+        _ => panic(f"unknown color: {c}")
+    }
+}
+
+fn step_distance(current: i64, next: i64) -> i64 {
+    let distance = (next - current).rem_euclid(6)
+    if distance == 0 { 6 } else { distance }
+}
+
+fn part1(program: String) -> i64 {
+    let mut current = 0
+    let mut total = 0
+
+    for c in program {
+        let next = color_index(c)
+        total += step_distance(current, next)
+        current = next
+    }
+
+    total
+}
+
+fn part2(program: String) -> i64 {
+    let mut counts = [0; 6]
+    for c in program {
+        counts[color_index(c)] += 1
+    }
+
+    let mut current = 0
+    let mut total = 0
+    let mut remaining = program.len()
+
+    while remaining > 0 {
+        let choice = (0..6)
+            .map(|offset| (current - offset).rem_euclid(6))
+            .find(|color| counts[color] > 0)
+            .expect("instruction available")
+
+        total += step_distance(current, choice)
+        counts[choice] -= 1
+        current = choice
+        remaining -= 1
+    }
+
+    total
+}
+
+fn main() {
+    let program = parse_input("../input/d02.txt")
+
+    println("Part 1: {}", part1(program))
+    println("Part 2: {}", part2(program))
+}
