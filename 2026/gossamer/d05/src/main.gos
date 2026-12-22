@@ -1,0 +1,139 @@
+use {std::fs, std::strconv}
+
+enum Button {
+    Append(i64)
+    Mul(i64)
+    Div(i64)
+    Replace(char, char)
+    Oct
+    Bksp
+}
+
+fn parse_button(token: String) -> Button {
+    let inner = token.substring(1, token.len() - 1)
+    match inner[0] {
+        '*' => Button::Mul(inner.substring(1, inner.len()).to_i64().expect("multiplier"))
+        '/' => Button::Div(inner.substring(1, inner.len()).to_i64().expect("divisor"))
+        _ => {
+            if inner == "oct" {
+                Button::Oct
+            } else if inner == "bksp" {
+                Button::Bksp
+            } else if inner.contains("->") {
+                Button::Replace(inner[0], inner[3])
+            } else {
+                Button::Append(inner.to_i64().expect("appended digits"))
+            }
+        }
+    }
+}
+
+fn parse_input(path: String) -> Vec<Button> {
+    fs::read_to_string(path).expect("input")
+        .split_whitespace().map(parse_button)
+}
+
+fn append_digits(value: i64, digits: i64) -> i64 {
+    let mut multiplier = 10
+    let mut rest = digits / 10
+    while rest > 0 {
+        multiplier *= 10
+        rest /= 10
+    }
+    value * multiplier + digits
+}
+
+fn replace_digit(value: i64, from: char, to: char) -> i64 {
+    value.to_string()
+        .replace(from.to_string(), to.to_string())
+        .to_i64().expect("replaced number")
+}
+
+fn to_octal_decimal(value: i64) -> i64 {
+    strconv::format_i64_radix(value, 8).to_i64().expect("octal digits")
+}
+
+fn apply(button: Button, value: i64) -> i64 {
+    match button {
+        Button::Append(digits) => append_digits(value, digits)
+        Button::Mul(factor) => value * factor
+        Button::Div(divisor) => value / divisor
+        Button::Replace(from, to) => replace_digit(value, from, to)
+        Button::Oct => to_octal_decimal(value)
+        Button::Bksp => value / 10
+    }
+}
+
+fn expand(buttons: Vec<Button>, frontier: Vec<i64>, seen: &mut Set<i64>, cap: Option<i64>) -> Vec<i64> {
+    let mut next: Vec<i64> = #[]
+    for value in frontier {
+        for button in buttons {
+            let reached = apply(button, value)
+            if cap.is_some() && reached > cap.expect("cap") {
+                continue
+            }
+            if !seen.contains(reached) {
+                seen.insert(reached)
+                next.push(reached)
+            }
+        }
+    }
+    next
+}
+
+fn reachable_sum(buttons: Vec<Button>, max_presses: i64) -> i64 {
+    let mut seen: Set<i64> = #{ 0 }
+    let mut frontier: Vec<i64> = #[0]
+    for _ in 0..max_presses {
+        frontier = expand(buttons, frontier, &mut seen, None)
+        if frontier.is_empty() {
+            break
+        }
+    }
+    seen.iter().sum()
+}
+
+fn reachable_all(buttons: Vec<Button>) -> i64 {
+    let mut seen: Set<i64> = #{ 0 }
+    let mut frontier: Vec<i64> = #[0]
+    while !frontier.is_empty() {
+        frontier = expand(buttons, frontier, &mut seen, Some(9999))
+    }
+    seen.iter().sum()
+}
+
+fn part1(buttons: Vec<Button>) -> i64 {
+    reachable_sum(buttons, 3)
+}
+
+fn part2(buttons: Vec<Button>) -> i64 {
+    reachable_all(buttons)
+}
+
+fn main() {
+    let buttons = parse_input("../input/d05.txt")
+    println("Part 1: {}", part1(buttons))
+    println("Part 2: {}", part2(buttons))
+}
+
+#[test]
+fn example_part1_from_puzzle() {
+    let buttons = "[9] [*9] [/2] [1->9] [oct] [bksp]"
+        .split_whitespace().map(parse_button)
+    assert(part1(buttons) == 4268, "example sum")
+}
+
+#[test]
+fn example_part2_from_puzzle() {
+    let buttons = "[9] [*9] [/2] [1->9] [oct] [bksp]"
+        .split_whitespace().map(parse_button)
+    assert(part2(buttons) == 35_332_647, "example part 2 sum")
+}
+
+#[test]
+fn digit_operations() {
+    assert(append_digits(12, 0) == 120, "append zero")
+    assert(replace_digit(0, '0', '3') == 3, "replace zero")
+    assert(replace_digit(141, '1', '5') == 545, "replace each matching digit")
+    assert(to_octal_decimal(64) == 100, "octal digits as decimal")
+}
