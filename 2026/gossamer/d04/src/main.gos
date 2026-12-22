@@ -1,0 +1,52 @@
+use std::fs
+
+fn parse_input(path: String) -> Vec<Vec<char>> {
+    fs::read_to_string(path).expect("input")
+        .trim().lines().map(|line| line.chars().collect())
+}
+
+fn fits_period(barcode: Vec<char>, period: i64) -> bool {
+    for i in ..barcode.len() {
+        let mut j = i + period
+        while j < barcode.len() {
+            if barcode[i] != '?' && barcode[j] != '?' && barcode[i] != barcode[j] {
+                return false
+            }
+            j += period
+        }
+    }
+    true
+}
+
+fn shortest_period(barcode: Vec<char>) -> i64 {
+    for period in 1..=barcode.len() {
+        if fits_period(barcode, period) {
+            return period
+        }
+    }
+    barcode.len()
+}
+
+fn part1(barcodes: Vec<Vec<char>>) -> i64 {
+    barcodes.map(shortest_period).sum()
+}
+
+fn join_barcodes(barcodes: Vec<Vec<char>>) -> Vec<char> {
+    let mut barcode: Vec<char> = #[]
+    for line in barcodes {
+        for c in line {
+            barcode.push(c)
+        }
+    }
+    barcode
+}
+
+fn part2(barcode: Vec<char>) -> i64 {
+    shortest_period(barcode)
+}
+
+fn main() {
+    let barcodes = parse_input("../input/d04.txt")
+    println("Part 1: {}", part1(barcodes))
+    println("Part 2: {}", part2(join_barcodes(barcodes)))
+}
