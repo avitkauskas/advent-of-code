@@ -17,11 +17,11 @@ fn ranked_counts(ids: Vec<i64>) -> Vec<(i64, i64)> {
 }
 
 fn part1(ranked: Vec<(i64, i64)>) -> i64 {
-    ranked.iter().take(3).map(|(id, _)| id).product()
+    ranked.take(3).map(|(id, _)| id).product()
 }
 
 fn part2(ranked: Vec<(i64, i64)>) -> i64 {
-    ranked.iter().rev().take(3).map(|(id, _)| id).product()
+    ranked.rev().take(3).map(|(id, _)| id).product()
 }
 
 fn main() {
