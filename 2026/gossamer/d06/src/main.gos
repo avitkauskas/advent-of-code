@@ -1,0 +1,185 @@
+use std::fs
+
+fn parse_input(text: String) -> Vec<Vec<i64>> {
+    let mut edges: Vec<(i64, i64)> = #[]
+    let mut max_id = 0
+
+    for line in text.trim().lines() {
+        let parts = line.split("-")
+        let id = parts[0].to_i64().expect("light id")
+        max_id = max_id.max(id)
+
+        for neighbor_text in parts[1].split(",") {
+            let neighbor = neighbor_text.to_i64().expect("neighbor id")
+            max_id = max_id.max(neighbor)
+            edges.push((id, neighbor))
+        }
+    }
+
+    let mut graph: Vec<Vec<i64>> = #[]
+    for _ in 0..=max_id {
+        graph.push(#[])
+    }
+
+    for (a, b) in edges {
+        if !graph[a].contains(b) {
+            graph[a].push(b)
+        }
+        if !graph[b].contains(a) {
+            graph[b].push(a)
+        }
+    }
+
+    graph
+}
+
+fn distances_from(graph: Vec<Vec<i64>>, start: i64) -> Vec<i64> {
+    let mut distances: Vec<i64> = #[]
+    for _ in 0..graph.len() {
+        distances.push(-1)
+    }
+    distances[start] = 0
+
+    let mut queue: Vec<i64> = #[start]
+    let mut head = 0
+    while head < queue.len() {
+        let current = queue[head]
+        for neighbor in graph[current] {
+            if distances[neighbor] == -1 {
+                distances[neighbor] = distances[current] + 1
+                queue.push(neighbor)
+            }
+        }
+        head += 1
+    }
+
+    distances
+}
+
+fn analyze_grid(graph: Vec<Vec<i64>>) -> (Vec<(i64, i64)>, i64) {
+    let mut corners: Vec<i64> = #[]
+    for id in ..graph.len() {
+        if graph[id].len() == 2 {
+            corners.push(id)
+        }
+    }
+
+    let first = corners[0]
+    let first_distances = distances_from(graph, first)
+    let mut largest_corner_distance = 0
+    for corner in corners {
+        largest_corner_distance =
+            largest_corner_distance.max(first_distances[corner])
+    }
+    let side = largest_corner_distance / 2 + 1
+
+    let mut second = -1
+    for corner in corners {
+        if corner != first && first_distances[corner] == side - 1 {
+            second = corner
+            break
+        }
+    }
+    let second_distances = distances_from(graph, second)
+
+    let mut positions: Vec<(i64, i64)> = #[]
+    let center = (side - 1) / 2
+    let mut middle = -1
+    for id in ..graph.len() {
+        if graph[id].is_empty() {
+            positions.push((-1, -1))
+        } else {
+            let row = (first_distances[id] + second_distances[id] - side + 1) / 2
+            let col = (first_distances[id] - second_distances[id] + side - 1) / 2
+            positions.push((row, col))
+
+            if row == center && col == center {
+                middle = id
+            }
+        }
+    }
+
+    (positions, middle)
+}
+
+fn transform(position: (i64, i64), mode: i64) -> (i64, i64) {
+    let row, col = position
+    match mode {
+        0 => (row, col)
+        1 => (row, -col)
+        2 => (-row, col)
+        3 => (-row, -col)
+        4 => (col, row)
+        5 => (col, -row)
+        6 => (-col, row)
+        _ => (-col, -row)
+    }
+}
+
+fn target_position(
+    positions: Vec<(i64, i64)>
+    anchor1: i64
+    anchor2: i64
+    anchor3: i64
+    target1: (i64, i64)
+    target2: (i64, i64)
+    target3: (i64, i64)
+    light: i64
+) -> (i64, i64) {
+    for mode in ..8 {
+        let one = transform(positions[anchor1], mode)
+        let two = transform(positions[anchor2], mode)
+        let three = transform(positions[anchor3], mode)
+
+        let tx = target1.0 - one.0
+        let ty = target1.1 - one.1
+        if two.0 + tx == target2.0 &&
+            two.1 + ty == target2.1 &&
+            three.0 + tx == target3.0 &&
+            three.1 + ty == target3.1 {
+            let positioned = transform(positions[light], mode)
+            return (
+                positioned.0 + tx
+                positioned.1 + ty
+            )
+        }
+    }
+
+    panic("could not orient grid")
+}
+
+fn main() {
+    let graph = parse_input(fs::read_to_string("../input/d06.txt").expect("input"))
+    let positions, middle = analyze_grid(graph)
+    println("Part 1: {}", middle)
+    let position = target_position(
+        positions
+        1
+        2
+        3
+        (47, 30)
+        (29, 59)
+        (56, 35)
+        2026
+    )
+    println("Part 2: {},{}", position.0, position.1)
+}
+
+#[test]
+fn example_from_puzzle() {
+    let graph = parse_input("7-8\n6-9,8\n1-4,6\n5-7,6,2\n9-2,4\n3-1\n8-3")
+    let positions, middle = analyze_grid(graph)
+    assert(middle == 6, "middle light")
+
+    let position = target_position(
+        positions
+        1
+        2
+        3
+        (11, 20)
+        (10, 22)
+        (12, 20)
+        7
+    )
+    assert(position.0 == 12 && position.1 == 22, "example coordinates")
+}
