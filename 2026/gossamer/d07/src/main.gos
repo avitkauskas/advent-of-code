@@ -1,0 +1,261 @@
+use {std::fs, std::math::Rational}
+
+enum Instruction {
+    At(String, (i64, i64))
+    Offset(String, (i64, i64), String)
+    Between(String, String, String)
+}
+
+fn parse_coordinate(text: String) -> (i64, i64) {
+    let parts = text.split(",")
+    (
+        parts[0].to_i64().expect("x coordinate")
+        parts[1].to_i64().expect("y coordinate")
+    )
+}
+
+fn parse_instruction(line: String) -> Instruction {
+    let parts = line.split_whitespace()
+    match parts[2] {
+        "at" => Instruction::At(parts[0], parse_coordinate(parts[3]))
+        "between" => Instruction::Between(parts[0], parts[3], parts[5])
+        _ => Instruction::Offset(parts[0], parse_coordinate(parts[2]), parts[4])
+    }
+}
+
+fn add_name(names: &mut Vec<String>, name: String) {
+    if !names.contains(name) {
+        names.push(name)
+    }
+}
+
+fn variable_index(names: Vec<String>, name: String) -> i64 {
+    for index in ..names.len() {
+        if names[index] == name {
+            return index
+        }
+    }
+    panic(f"missing location: {name}")
+}
+
+fn add_term(terms: &mut Vec<(i64, Rational)>, variable: i64, amount: Rational) {
+    for index in ..terms.len() {
+        if terms[index].0 == variable {
+            terms[index].1 += amount
+            return
+        }
+    }
+    terms.push((variable, amount))
+}
+
+fn coefficient(terms: Vec<(i64, Rational)>, variable: i64) -> Rational {
+    for (index, amount) in terms {
+        if index == variable {
+            return amount
+        }
+    }
+    Rational::from_i64(0)
+}
+
+fn first_pivot(terms: Vec<(i64, Rational)>) -> i64 {
+    let mut pivot = -1
+    for (variable, amount) in terms {
+        if !amount.is_zero() && (pivot == -1 || variable < pivot) {
+            pivot = variable
+        }
+    }
+    pivot
+}
+
+fn coordinate(value: Rational) -> i64 {
+    if !value.is_integer() {
+        panic("target coordinate is not an integer")
+    }
+    value.numerator().to_string().to_i64().expect("coordinate outside supported range")
+}
+
+fn back_substitute(
+    count: i64
+    pivots: Vec<i64>
+    rows: Vec<Vec<(i64, Rational)>>
+    rhs: Vec<Rational>
+    free_variable: i64
+) -> Vec<Rational> {
+    let mut values: Vec<Rational> = #[]
+    let zero = Rational::from_i64(0)
+    for _ in ..count {
+        values.push(zero)
+    }
+    if free_variable >= 0 {
+        values[free_variable] = Rational::from_i64(1)
+    }
+
+    for step in ..count {
+        let variable = count - 1 - step
+        let row = pivots[variable]
+        if row >= 0 {
+            let mut value = rhs[row]
+            for (other, amount) in rows[row] {
+                if other != variable {
+                    value -= amount * values[other]
+                }
+            }
+            values[variable] = value
+        }
+    }
+
+    values
+}
+
+fn solve_locations(text: String, targets: Vec<String>) -> Vec<(i64, i64)> {
+    let instructions = text.trim().lines().map(parse_instruction)
+    let mut names: Vec<String> = #[]
+
+    for instruction in instructions {
+        match instruction {
+            Instruction::At(name, _) => add_name(&mut names, name)
+            Instruction::Offset(name, _, reference) => {
+                add_name(&mut names, name)
+                add_name(&mut names, reference)
+            }
+            Instruction::Between(name, first, second) => {
+                add_name(&mut names, name)
+                add_name(&mut names, first)
+                add_name(&mut names, second)
+            }
+        }
+    }
+
+    let mut pivot_rows: Vec<i64> = #[]
+    let missing = -1
+    for _ in ..names.len() {
+        pivot_rows.push(missing)
+    }
+    let mut rows: Vec<Vec<(i64, Rational)>> = #[]
+    let mut rhs_x: Vec<Rational> = #[]
+    let mut rhs_y: Vec<Rational> = #[]
+
+    for instruction in instructions {
+        let mut terms: Vec<(i64, Rational)> = #[]
+        let mut x = Rational::from_i64(0)
+        let mut y = Rational::from_i64(0)
+        match instruction {
+            Instruction::At(name, position) => {
+                add_term(&mut terms, variable_index(names, name), Rational::from_i64(1))
+                x = Rational::from_i64(position.0)
+                y = Rational::from_i64(position.1)
+            }
+            Instruction::Offset(name, offset, reference) => {
+                add_term(&mut terms, variable_index(names, name), Rational::from_i64(1))
+                add_term(&mut terms, variable_index(names, reference), Rational::from_i64(-1))
+                x = Rational::from_i64(offset.0)
+                y = Rational::from_i64(offset.1)
+            }
+            Instruction::Between(name, first, second) => {
+                add_term(&mut terms, variable_index(names, name), Rational::from_i64(2))
+                add_term(&mut terms, variable_index(names, first), Rational::from_i64(-1))
+                add_term(&mut terms, variable_index(names, second), Rational::from_i64(-1))
+            }
+        }
+
+        loop {
+            let pivot = first_pivot(terms)
+            if pivot < 0 {
+                if !x.is_zero() || !y.is_zero() {
+                    panic("inconsistent location instructions")
+                }
+                break
+            }
+
+            let existing_row = pivot_rows[pivot]
+            if existing_row < 0 {
+                let scale = coefficient(terms, pivot)
+                for index in ..terms.len() {
+                    terms[index].1 /= scale
+                }
+                x /= scale
+                y /= scale
+                pivot_rows[pivot] = rows.len()
+                rows.push(terms)
+                rhs_x.push(x)
+                rhs_y.push(y)
+                break
+            }
+
+            let scale = coefficient(terms, pivot)
+            let pivot_scale = coefficient(rows[existing_row], pivot)
+            let factor = scale / pivot_scale
+            for (variable, amount) in rows[existing_row] {
+                add_term(&mut terms, variable, -factor * amount)
+            }
+            x -= factor * rhs_x[existing_row]
+            y -= factor * rhs_y[existing_row]
+        }
+    }
+
+    let mut target_indices: Vec<i64> = #[]
+    for target in targets {
+        target_indices.push(variable_index(names, target))
+    }
+
+    let mut zero_rhs: Vec<Rational> = #[]
+    let zero = Rational::from_i64(0)
+    for _ in ..rows.len() {
+        zero_rhs.push(zero)
+    }
+    for free_variable in ..names.len() {
+        if pivot_rows[free_variable] < 0 {
+            let nullspace = back_substitute(
+                names.len()
+                pivot_rows
+                rows
+                zero_rhs
+                free_variable
+            )
+            for target in target_indices {
+                let amount = nullspace[target]
+                if !amount.is_zero() {
+                    panic("target location is not uniquely determined")
+                }
+            }
+        }
+    }
+
+    let x_coordinates = back_substitute(names.len(), pivot_rows, rows, rhs_x, -1)
+    let y_coordinates = back_substitute(names.len(), pivot_rows, rows, rhs_y, -1)
+    let mut result: Vec<(i64, i64)> = #[]
+    for target in target_indices {
+        result.push((
+            coordinate(x_coordinates[target])
+            coordinate(y_coordinates[target])
+        ))
+    }
+    result
+}
+
+fn main() {
+    let instructions = fs::read_to_string("../input/d07.txt").expect("input")
+    let positions = solve_locations(instructions, #["SHOVEL", "X"])
+    let shovel = positions[0]
+    let x = positions[1]
+    println("Part 1: {},{}", shovel.0, shovel.1)
+    println("Part 2: {},{}", x.0, x.1)
+}
+
+#[test]
+fn example_from_puzzle() {
+    let instructions = "A is at 10606,13707\nB is +17,-161 from A\nC is -91,+60 from D\nE is at 10379,13888\nG is +0,-0 from H\nSHOVEL is between F and C\nF is at 9960,13817\nD is between E and B\nX is -5,+2 from A"
+    let positions = solve_locations(instructions, #["SHOVEL", "X"])
+    assert(
+        positions[0] == (10_185, 13_797)
+        "shovel coordinates"
+    )
+    assert(positions[1] == (10_601, 13_709), "X coordinates")
+}
+
+#[test]
+fn resolves_cyclic_midpoints() {
+    let instructions = "A is at 0,0\nD is at 12,0\nB is between A and C\nC is between B and D\nX is +1,0 from B"
+    let positions = solve_locations(instructions, #["X"])
+    assert(positions[0] == (5, 0), "coordinates through cyclic midpoints")
+}
