@@ -1,0 +1,65 @@
+use std::fs
+
+fn parse_input(text: String) -> (String, i64, i64) {
+    let lines = text.trim().lines()
+    let seed = lines[0].split(": ")[1]
+    let start = lines[1].split(": ")[1].to_i64().expect("password start")
+    let length = lines[2].split(": ")[1].to_i64().expect("password length")
+    (seed, start, length)
+}
+
+fn letter_at(seed: Vec<char>, position: i64) -> char {
+    let seed_length = seed.len()
+    let mut position = position
+    while position > seed_length {
+        let mut low = 0
+        let mut high = 1
+        while seed_length + high * (high + 1) / 2 < position {
+            high *= 2
+        }
+        while low < high {
+            let middle = low + (high - low) / 2
+            if seed_length + middle * (middle + 1) / 2 >= position {
+                high = middle
+            } else {
+                low = middle + 1
+            }
+        }
+        let previous_length = seed_length + (low - 1) * low / 2
+        position = 2 * low - (position - previous_length)
+    }
+    seed[position - 1]
+}
+
+fn password(seed: String, start: i64, length: i64) -> String {
+    let letters: Vec<char> = seed.chars().collect()
+    let mut result = ""
+    for offset in 0..length {
+        result.push(letter_at(letters, start + offset))
+    }
+    result
+}
+
+fn main() {
+    let input = fs::read_to_string("../input/d08.txt").expect("input")
+    let seed, start, length = parse_input(input)
+    println("Part 1: {}", password(seed, start, length))
+    println("Part 2: {}", password(seed, start + 100_000_000_000_000, length))
+}
+
+#[test]
+fn example_from_puzzle() {
+    let seed, start, length = parse_input(
+        "Seed: abcde\nPassword start: 60\nPassword length: 8"
+    )
+    assert(password(seed, start, length) == "dceacbed", "example password")
+}
+
+#[test]
+fn example_with_large_start() {
+    let seed = "abcde"
+    assert(
+        password(seed, 100_000_000_000_060, 8) == "edebcaac"
+        "example password with large start"
+    )
+}
