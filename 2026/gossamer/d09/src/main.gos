@@ -1,0 +1,201 @@
+use std::fs
+
+fn direction_bit(direction: i64) -> i64 {
+    match direction {
+        0 => 1
+        1 => 2
+        2 => 4
+        _ => 8
+    }
+}
+
+fn has_connection(mask: i64, direction: i64) -> bool {
+    let bit = direction_bit(direction)
+    mask / bit % 2 != 0
+}
+
+fn direction_count(mask: i64) -> i64 {
+    let mut count = 0
+    for direction in 0..4 {
+        if has_connection(mask, direction) {
+            count += 1
+        }
+    }
+    count
+}
+
+fn connection_mask(tile: char) -> i64 {
+    match tile {
+        '.' => 15
+        '|' => 5
+        '-' => 10
+        'F' => 6
+        '7' => 12
+        'L' => 3
+        'J' => 9
+        _ => 0
+    }
+}
+
+fn neighbor(cell: i64, direction: i64, width: i64, height: i64) -> i64 {
+    let row = cell / width
+    let column = cell % width
+    match direction {
+        0 => if row > 0 { cell - width } else { -1 }
+        1 => if column + 1 < width { cell + 1 } else { -1 }
+        2 => if row + 1 < height { cell + width } else { -1 }
+        _ => if column > 0 { cell - 1 } else { -1 }
+    }
+}
+
+fn direction_to(from: i64, to: i64, width: i64) -> i64 {
+    if to == from - width {
+        0
+    } else if to == from + 1 {
+        1
+    } else if to == from + width {
+        2
+    } else {
+        3
+    }
+}
+
+fn reduce(tiles: &mut Vec<i64>, width: i64, height: i64, avoid_early_loop: bool) {
+    let mut changed = true
+    while changed {
+        changed = false
+        for cell in 0..tiles.len() {
+            let current = tiles[cell]
+            if direction_count(current) <= 2 {
+                continue
+            }
+
+            let mut possible = 0
+            let mut known = 0
+            for direction in 0..4 {
+                let next = neighbor(cell, direction, width, height)
+                if has_connection(current, direction) && next >= 0 &&
+                    has_connection(tiles[next], (direction + 2) % 4) {
+                    possible += direction_bit(direction)
+                    if direction_count(tiles[next]) == 2 {
+                        known += direction_bit(direction)
+                    }
+                }
+            }
+
+            if direction_count(known) == 2 {
+                possible = known
+            } else if avoid_early_loop && direction_count(known) == 1 &&
+                direction_count(possible) > 2 {
+                let mut known_direction = 0
+                for direction in 0..4 {
+                    if has_connection(known, direction) {
+                        known_direction = direction
+                    }
+                }
+
+                let mut front = neighbor(cell, known_direction, width, height)
+                let mut back = cell
+                let mut steps = 0
+                while front >= 0 && direction_count(tiles[front]) == 2 &&
+                    steps < tiles.len() {
+                    let back_direction = direction_to(front, back, width)
+                    let mut forward = -1
+                    for direction in 0..4 {
+                        if direction != back_direction &&
+                            has_connection(tiles[front], direction) {
+                            forward = neighbor(front, direction, width, height)
+                        }
+                    }
+                    back = front
+                    front = forward
+                    steps += 1
+                }
+
+                if front >= 0 {
+                    for direction in 0..4 {
+                        if neighbor(cell, direction, width, height) == front &&
+                            has_connection(possible, direction) {
+                            possible -= direction_bit(direction)
+                        }
+                    }
+                }
+            }
+
+            if possible != current {
+                tiles[cell] = possible
+                changed = true
+            }
+        }
+    }
+}
+
+fn print_time(mask: i64, row: i64, column: i64) -> i64 {
+    let base = match mask {
+        5 => 2
+        10 => 3
+        6 => 5
+        12 => 7
+        3 => 11
+        _ => 13
+    }
+    base * (1 + row + 1000 * column)
+}
+
+fn total_time(tiles: Vec<i64>, width: i64) -> i64 {
+    let mut total = 0
+    for cell in 0..tiles.len() {
+        if direction_count(tiles[cell]) == 2 {
+            total += print_time(tiles[cell], cell / width, cell % width)
+        }
+    }
+    total
+}
+
+fn solve(text: String) -> (i64, i64) {
+    let rows = text.trim().lines()
+    let height = rows.len()
+    let width = rows[0].len()
+    let mut tiles: Vec<i64> = #[]
+    for row in rows {
+        for tile in row.chars() {
+            tiles.push(connection_mask(tile))
+        }
+    }
+
+    reduce(&mut tiles, width, height, false)
+    let part_one = total_time(tiles, width)
+    reduce(&mut tiles, width, height, true)
+    let part_two = total_time(tiles, width)
+    (part_one, part_two)
+}
+
+fn main() {
+    let input = fs::read_to_string("../input/d09.txt").expect("input")
+    let part_one, part_two = solve(input)
+    println("Part 1: {}", part_one)
+    println("Part 2: {}", part_two)
+}
+
+#[test]
+fn small_board() {
+    let part_one, part_two = solve("F-7\n|#|\nL-J")
+    assert(part_one == 50_104, "small board Part 1")
+    assert(part_two == 50_104, "small board Part 2")
+}
+
+#[test]
+fn example_board() {
+    let board = "...#..\n......\nF...F.\nL..7..\n......\n...#.."
+    let part_one, part_two = solve(board)
+    assert(part_one == 290_521, "example Part 1")
+    assert(part_two == 662_985, "example Part 2")
+}
+
+#[test]
+fn larger_example_board() {
+    let board = "..........\n.|.F..|...\n..|....-..\n...L.F-..J\nL...#...-.\n.....-...|\n..7#L..|..\n|.........\n..||..-.-.\n.........."
+    let part_one, part_two = solve(board)
+    assert(part_one == 1_853_455, "larger example Part 1")
+    assert(part_two == 2_663_193, "larger example Part 2")
+}
