@@ -1,0 +1,243 @@
+use std::fs
+
+const INFINITY: i64 = 1_000_000_000
+
+struct Automaton {
+    size: i64
+    transitions: Vec<i64>
+    distances: Vec<i64>
+    goal: i64
+}
+
+fn parse_region(region: String) -> (Vec<char>, i64, i64) {
+    let lines = region.trim().lines()
+    let height = lines.len()
+    let width = lines[0].len()
+    let mut grid: Vec<char> = #[]
+    for line in lines {
+        for tile in line.chars() {
+            grid.push(tile)
+        }
+    }
+    (grid, width, height)
+}
+
+fn neighbor(cell: i64, direction: i64, width: i64, height: i64) -> i64 {
+    let row = cell / width
+    let column = cell % width
+    match direction {
+        0 => if row > 0 { cell - width } else { -1 }
+        1 => if row + 1 < height { cell + width } else { -1 }
+        2 => if column > 0 { cell - 1 } else { -1 }
+        _ => if column + 1 < width { cell + 1 } else { -1 }
+    }
+}
+
+fn build_automaton(grid: Vec<char>, width: i64, height: i64, start_cell: i64) -> Automaton {
+    let mut index: Vec<i64> = #[-1; grid.len()]
+    let mut cells: Vec<i64> = #[start_cell]
+    let mut queue: Queue<i64> = Queue::new()
+    index[start_cell] = 0
+    queue.push(start_cell)
+
+    while let Some(cell) = queue.pop() {
+        for direction in 0..4 {
+            let next = neighbor(cell, direction, width, height)
+            if next >= 0 && grid[next] != '#' && index[next] == -1 {
+                index[next] = cells.len()
+                cells.push(next)
+                queue.push(next)
+            }
+        }
+    }
+
+    let size = cells.len()
+    let mut transitions: Vec<i64> = #[0; size * 4]
+    let mut goal = -1
+    for state in 0..size {
+        let cell = cells[state]
+        if grid[cell] == 'S' {
+            goal = state
+        }
+        for direction in 0..4 {
+            let next = neighbor(cell, direction, width, height)
+            if next >= 0 && grid[next] != '#' {
+                transitions[state * 4 + direction] = index[next]
+            } else {
+                transitions[state * 4 + direction] = state
+            }
+        }
+    }
+    if goal == -1 {
+        panic("robot component has no shelter")
+    }
+
+    let mut distances: Vec<i64> = #[-1; size]
+    let mut distance_queue: Queue<i64> = Queue::new()
+    distances[goal] = 0
+    distance_queue.push(goal)
+    while let Some(state) = distance_queue.pop() {
+        let next_distance = distances[state] + 1
+        for direction in 0..4 {
+            let next = transitions[state * 4 + direction]
+            if next != state && distances[next] == -1 {
+                distances[next] = next_distance
+                distance_queue.push(next)
+            }
+        }
+    }
+
+    Automaton {
+        size,
+        transitions,
+        distances,
+        goal,
+    }
+}
+
+fn heuristic(digits: Vec<i64>, automata: Vec<Automaton>) -> i64 {
+    let mut value = 0
+    for robot in 0..automata.len() {
+        let estimate = automata[robot].distances[digits[robot]]
+        if estimate > value {
+            value = estimate
+        }
+    }
+    value
+}
+
+fn broadcast(automata: Vec<Automaton>) -> i64 {
+    let robot_count = automata.len()
+    if robot_count == 0 {
+        return 0
+    }
+
+    let mut sizes: Vec<i64> = #[]
+    let mut strides: Vec<i64> = #[]
+    let mut total = 1
+    for robot in 0..robot_count {
+        sizes.push(automata[robot].size)
+        strides.push(total)
+        total *= automata[robot].size
+    }
+
+    let mut goal_state = 0
+    for robot in 0..robot_count {
+        goal_state += automata[robot].goal * strides[robot]
+    }
+
+    let mut g_score: Map<i64, i64> = {}
+    let mut heap: MinHeap<(i64, i64, i64)> = MinHeap::new()
+    g_score[0] = 0
+    heap.push((heuristic(#[0; robot_count], automata), 0, 0))
+
+    while let Some(item) = heap.pop() {
+        let _f, g, state = item
+        if g_score.get(state).unwrap_or(INFINITY) != g {
+            continue
+        }
+        if state == goal_state {
+            return g
+        }
+
+        let mut digits: Vec<i64> = #[0; robot_count]
+        for robot in 0..robot_count {
+            digits[robot] = (state / strides[robot]) % sizes[robot]
+        }
+
+        for direction in 0..4 {
+            let mut next_digits: Vec<i64> = #[0; robot_count]
+            let mut next_state = 0
+            for robot in 0..robot_count {
+                let next_robot =
+                    automata[robot].transitions[digits[robot] * 4 + direction]
+                next_digits[robot] = next_robot
+                next_state += next_robot * strides[robot]
+            }
+
+            let next_g = g + 1
+            if next_g < g_score.get(next_state).unwrap_or(INFINITY) {
+                g_score[next_state] = next_g
+                heap.push((
+                    next_g + heuristic(next_digits, automata),
+                    next_g,
+                    next_state,
+                ))
+            }
+        }
+    }
+
+    panic("no broadcast solution")
+}
+
+fn solve_region(region: String) -> (i64, i64) {
+    let grid, width, height = parse_region(region)
+    let mut automata: Vec<Automaton> = #[]
+    for cell in 0..grid.len() {
+        if grid[cell] == '@' {
+            automata.push(build_automaton(grid, width, height, cell))
+        }
+    }
+
+    let mut part_one = 0
+    for robot in 0..automata.len() {
+        part_one += automata[robot].distances[0]
+    }
+
+    (part_one, broadcast(automata))
+}
+
+fn solve(text: String) -> (i64, i64) {
+    let mut part_one = 1
+    let mut part_two = 1
+    for region in text.trim().split("\n\n") {
+        let one, two = solve_region(region)
+        part_one *= one
+        part_two *= two
+    }
+    (part_one, part_two)
+}
+
+fn main() {
+    let input = fs::read_to_string("../input/d10.txt").expect("input")
+    let part_one, part_two = solve(input)
+    println("Part 1: {}", part_one)
+    println("Part 2: {}", part_two)
+}
+
+#[test]
+fn example_from_puzzle() {
+    let first_region = """
+    ###################
+    #@#...#@....#@....#
+    #.#.#.#.###.#.#####
+    #...#.#.#.#.#.#...#
+    #.#####.#.#.#.#.#.#
+    #....S#...#S#...#S#
+    ###################
+    """
+    let second_region = """
+    #########################
+    #@..#.#@....#@..#.#@....#
+    #.###.#.#####.#.#.#####.#
+    #.....#.#...#.#.#.#.#...#
+    #####.#.#.###.###.#.#.###
+    #....S#....S#....S#....S#
+    #########################
+    """
+    let first_one, first_two = solve_region(first_region)
+    let second_one, second_two = solve_region(second_region)
+    assert(first_one == 28 && first_two == 21, "first region")
+    assert(second_one == 36 && second_two == 16, "second region")
+}
+
+#[test]
+fn single_robot_region() {
+    let region = """
+    #######
+    #@...S#
+    #######
+    """
+    let one, two = solve_region(region)
+    assert(one == 4 && two == 4, "single robot")
+}
