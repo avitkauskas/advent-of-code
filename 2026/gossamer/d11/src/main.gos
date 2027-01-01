@@ -1,0 +1,141 @@
+use std::fs
+
+enum Condition {
+    Always
+    Less(i64)
+    Greater(i64)
+}
+
+struct Instruction {
+    subtract: bool
+    value: i64
+    condition: Condition
+}
+
+fn parse_instruction(line: String) -> Instruction {
+    let parts = line.split_whitespace()
+    let subtract = parts[2] != "acc"
+    let value_text = if subtract { parts[2] } else { parts[4] }
+    let condition = if parts.len() > 5 {
+        let limit = parts[8].to_i64().expect("condition limit")
+        if parts[7] == "<" {
+            Condition::Less(limit)
+        } else {
+            Condition::Greater(limit)
+        }
+    } else {
+        Condition::Always
+    }
+    Instruction {
+        subtract,
+        value: value_text.to_i64().expect("operand"),
+        condition,
+    }
+}
+
+fn run(program: Vec<Instruction>, item: i64) -> i64 {
+    let mut acc = item
+    for instruction in program {
+        let active = match instruction.condition {
+            Condition::Always => true
+            Condition::Less(limit) => acc < limit
+            Condition::Greater(limit) => acc > limit
+        }
+        if active {
+            if instruction.subtract {
+                acc = instruction.value - acc
+            } else {
+                acc = acc + instruction.value
+            }
+        }
+    }
+    acc
+}
+
+fn count_locations(program: Vec<Instruction>, item: i64) -> i64 {
+    let mut intervals: Vec<(i64, i64)> = #[(item, item)]
+
+    for instruction in program.rev() {
+        let mut next: Vec<(i64, i64)> = #[]
+        for (lo, hi) in intervals {
+            let active_lo, active_hi = if instruction.subtract {
+                (instruction.value - hi, instruction.value - lo)
+            } else {
+                (lo - instruction.value, hi - instruction.value)
+            }
+
+            match instruction.condition {
+                Condition::Always => next.push((active_lo, active_hi)),
+                Condition::Less(limit) => {
+                    let clipped_hi = active_hi.min(limit - 1)
+                    if active_lo <= clipped_hi {
+                        next.push((active_lo, clipped_hi))
+                    }
+                    let clipped_lo = lo.max(limit)
+                    if clipped_lo <= hi {
+                        next.push((clipped_lo, hi))
+                    }
+                }
+                Condition::Greater(limit) => {
+                    let clipped_lo = active_lo.max(limit + 1)
+                    if clipped_lo <= active_hi {
+                        next.push((clipped_lo, active_hi))
+                    }
+                    let clipped_hi = hi.min(limit)
+                    if lo <= clipped_hi {
+                        next.push((lo, clipped_hi))
+                    }
+                }
+            }
+        }
+
+        next.sort()
+        let mut merged: Vec<(i64, i64)> = #[]
+        for (lo, hi) in next {
+            if merged.len() > 0 {
+                let last_lo, last_hi = merged[merged.len() - 1]
+                if lo <= last_hi + 1 {
+                    if hi > last_hi {
+                        merged[merged.len() - 1] = (last_lo, hi)
+                    }
+                    continue
+                }
+            }
+            merged.push((lo, hi))
+        }
+        intervals = merged
+    }
+
+    let mut total = 0
+    for (lo, hi) in intervals {
+        total += hi - lo + 1
+    }
+    total
+}
+
+fn main() {
+    let input = fs::read_to_string("../input/d11.txt").expect("input")
+    let program = input.trim().lines().map(parse_instruction)
+    println("Part 1: {}", run(program, 2026))
+    println("Part 2: {}", count_locations(program, 2026))
+}
+
+#[test]
+fn example_from_puzzle() {
+    let program = """
+    acc = acc + 48 if acc < 460
+    acc = 1538 - acc
+    acc = 2109 - acc if acc > 1055
+    acc = acc + 513
+    acc = acc + -8 if acc > 1554
+    acc = 3937 - acc
+    acc = 4773 - acc if acc > 2385
+    acc = acc + 1 if acc > 2380
+    acc = 4765 - acc if acc < 2382
+    acc = acc + -1 if acc < 2384
+    acc = 4769 - acc if acc < 2385
+    acc = acc + -359
+    """.trim().lines().map(parse_instruction)
+    assert(run(program, 2026) == 3545, "example location")
+    assert(count_locations(program, 2026) == 40, "example location count")
+}
