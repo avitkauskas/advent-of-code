@@ -1,0 +1,286 @@
+use std::fs
+
+const INF: i64 = 1_000_000_000_000_000_000
+
+struct Room {
+    template: Vec<i64>
+    distances: Vec<i64>
+}
+
+fn neighbor(cell: i64, direction: i64, width: i64, height: i64) -> i64 {
+    let row = cell / width
+    let column = cell % width
+    match direction {
+        0 => if row > 0 { cell - width } else { -1 }
+        1 => if row + 1 < height { cell + width } else { -1 }
+        2 => if column > 0 { cell - 1 } else { -1 }
+        _ => if column + 1 < width { cell + 1 } else { -1 }
+    }
+}
+
+fn find_doors(shape: Vec<char>, size: i64) -> Vec<i64> {
+    let mut doors: Vec<i64> = #[-1, -1, -1, -1]
+    for position in 0..size {
+        if shape[position] == '.' {
+            doors[0] = position
+        }
+        if shape[(size - 1) * size + position] == '.' {
+            doors[1] = (size - 1) * size + position
+        }
+        if shape[position * size] == '.' {
+            doors[2] = position * size
+        }
+        if shape[position * size + size - 1] == '.' {
+            doors[3] = position * size + size - 1
+        }
+    }
+    doors
+}
+
+fn shape_distances(shape: Vec<char>, size: i64, doors: Vec<i64>) -> Vec<i64> {
+    let mut distances: Vec<i64> = #[INF; 16]
+    for source in 0..4 {
+        let mut seen: Vec<i64> = #[-1; shape.len()]
+        seen[doors[source]] = 0
+        let mut queue: Queue<i64> = Queue::new()
+        queue.push(doors[source])
+        while let Some(cell) = queue.pop() {
+            let next_distance = seen[cell] + 1
+            for direction in 0..4 {
+                let next = neighbor(cell, direction, size, size)
+                if next >= 0 && shape[next] == '.' && seen[next] == -1 {
+                    seen[next] = next_distance
+                    queue.push(next)
+                }
+            }
+        }
+        for destination in 0..4 {
+            if seen[doors[destination]] >= 0 {
+                distances[source * 4 + destination] = seen[doors[destination]]
+            }
+        }
+    }
+    distances
+}
+
+fn parse_rooms(text: String) -> (Vec<Room>, Map<char, i64>, i64) {
+    let mut names: Vec<char> = #[]
+    let mut templates: Vec<Vec<char>> = #[]
+    let mut bases: Vec<Vec<i64>> = #[]
+    let mut size = 0
+
+    for chunk in text.split("Room ") {
+        let trimmed = chunk.trim()
+        if trimmed.len() == 0 {
+            continue
+        }
+        let mut lines: Vec<String> = #[]
+        for line in trimmed.lines() {
+            let clean = line.trim()
+            if clean.len() > 0 {
+                lines.push(clean)
+            }
+        }
+
+        let header: Vec<char> = lines[0].chars().collect()
+        size = lines[1].len() as i64
+
+        let mut template: Vec<char> = #[]
+        for row in 1..1 + size {
+            for tile in lines[row].chars() {
+                template.push(tile)
+            }
+        }
+        let mut shape: Vec<char> = #[]
+        for row in 1 + size..1 + size * 2 {
+            for tile in lines[row].chars() {
+                shape.push(tile)
+            }
+        }
+
+        let doors = find_doors(shape, size)
+        names.push(header[1])
+        templates.push(template)
+        bases.push(shape_distances(shape, size, doors))
+    }
+
+    let mut index: Map<char, i64> = {}
+    for room in 0..names.len() {
+        index.insert(names[room], room as i64)
+    }
+
+    let mut rooms: Vec<Room> = #[]
+    for room in 0..names.len() {
+        let mut template: Vec<i64> = #[]
+        for tile in templates[room] {
+            template.push(index.get(tile).expect("room name in template"))
+        }
+        rooms.push(Room {
+            template,
+            distances: bases[room],
+        })
+    }
+
+    (rooms, index, size)
+}
+
+fn advance(rooms: Vec<Room>, previous: Vec<Vec<i64>>, size: i64) -> Vec<Vec<i64>> {
+    let nodes = size * size * 4
+    let middle = size / 2
+    let north = middle * 4
+    let south = ((size - 1) * size + middle) * 4 + 1
+    let west = (middle * size) * 4 + 2
+    let east = (middle * size + size - 1) * 4 + 3
+    let ports: Vec<i64> = #[north, south, west, east]
+
+    let mut current: Vec<Vec<i64>> = #[]
+    for room in rooms {
+        let mut graph: Vec<Vec<(i64, i64)>> = #[#[]; nodes]
+
+        for cell in 0..size * size {
+            let child = previous[room.template[cell]]
+            let base = cell * 4
+            for first in 0..4 {
+                for second in first + 1..4 {
+                    let weight = child[first * 4 + second]
+                    if weight < INF {
+                        let a = base + first
+                        let b = base + second
+                        graph[a].push((b, weight))
+                        graph[b].push((a, weight))
+                    }
+                }
+            }
+        }
+
+        for row in 0..size {
+            for column in 0..size - 1 {
+                let left = (row * size + column) * 4 + 3
+                let right = (row * size + column + 1) * 4 + 2
+                graph[left].push((right, 1))
+                graph[right].push((left, 1))
+            }
+        }
+        for row in 0..size - 1 {
+            for column in 0..size {
+                let top = (row * size + column) * 4 + 1
+                let bottom = ((row + 1) * size + column) * 4
+                graph[top].push((bottom, 1))
+                graph[bottom].push((top, 1))
+            }
+        }
+
+        let mut matrix: Vec<i64> = #[INF; 16]
+        for source in 0..4 {
+            let start = ports[source]
+            let mut shortest: Vec<i64> = #[INF; nodes]
+            shortest[start] = 0
+            let mut heap: MinHeap<(i64, i64)> = MinHeap::new()
+            heap.push((0, start))
+
+            while let Some(item) = heap.pop() {
+                let distance, node = item
+                if distance != shortest[node] {
+                    continue
+                }
+                for edge in graph[node] {
+                    let next, weight = edge
+                    let candidate = distance + weight
+                    if candidate < shortest[next] {
+                        shortest[next] = candidate
+                        heap.push((candidate, next))
+                    }
+                }
+            }
+
+            for destination in 0..4 {
+                matrix[source * 4 + destination] = shortest[ports[destination]]
+            }
+        }
+        current.push(matrix)
+    }
+    current
+}
+
+fn solve(text: String) -> i64 {
+    let rooms, index, size = parse_rooms(text)
+    let mut previous: Vec<Vec<i64>> = #[]
+    for room in rooms {
+        previous.push(room.distances)
+    }
+    for _ in 0..9 {
+        previous = advance(rooms, previous, size)
+    }
+    let shelter = index.get('T').expect("room T")
+    previous[shelter][11] // West to East: side 2 to side 3.
+}
+
+fn main() {
+    let input = fs::read_to_string("../input/d12.txt").expect("input")
+    println("Part 1: {}", solve(input))
+}
+
+#[test]
+fn example_from_puzzle() {
+    let example = """
+    Room "T":
+
+    92tt9
+    2929t
+    TTt2T
+    ttt29
+    99t9t
+
+    ##.##
+    ##..#
+    ..#..
+    #...#
+    ##.##
+
+
+    Room "t":
+
+    t9tt9
+    9t2tt
+    t9t9t
+    tt22t
+    9tt29
+
+    ##.##
+    ##..#
+    ..#..
+    #..##
+    ##.##
+
+
+    Room "9":
+
+    92229
+    ttt9t
+    t2ttt
+    t9t29
+    9tt9t
+
+    ##.##
+    ###.#
+    ..#..
+    #.###
+    ##.##
+
+
+    Room "2":
+
+    92299
+    222t2
+    222t2
+    9t222
+    29229
+
+    ##.##
+    #..##
+    ..#..
+    ##..#
+    ##.##
+    """
+    assert(solve(example) == 19_472_200, "example workshop")
+}
